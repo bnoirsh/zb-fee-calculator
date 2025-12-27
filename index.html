@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>招标代理费计算器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: "Microsoft YaHei", sans-serif; }
+        .container { max-width: 800px; margin: 30px auto; padding: 20px; border: 1px solid #eee; border-radius: 8px; }
+        .title { text-align: center; margin-bottom: 30px; color: #2c3e50; }
+        .form-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: 600; color: #34495e; }
+        select, input { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-size: 16px; }
+        .btn-calculate { width: 100%; padding: 12px; background: #3498db; color: white; border: none; border-radius: 4px; font-size: 18px; cursor: pointer; margin-top: 10px; }
+        .btn-calculate:hover { background: #2980b9; }
+        .result { margin-top: 30px; padding: 20px; border: 1px solid #eee; border-radius: 8px; }
+        .result-title { font-size: 18px; margin-bottom: 15px; color: #2c3e50; }
+        .result-item { margin-bottom: 10px; font-size: 16px; }
+        .calculation-process { margin-top: 20px; padding: 15px; background: #f8f9fa; border-radius: 4px; }
+        .process-title { font-weight: 600; margin-bottom: 10px; color: #34495e; }
+        .process-step { margin-bottom: 8px; line-height: 1.5; }
+        .highlight { color: #e74c3c; font-weight: 600; }
+        .discount-step { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #ccc; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1 class="title">招标代理费计算器</h1>
+        
+        <div class="form-group">
+            <label for="price-standard">选择收费标准</label>
+            <select id="price-standard">
+                <!-- 仅保留2011标准，且修改显示文本 -->
+                <option value="2011">国家计委计价格[2002]1980号&国家发改价格[2011]534号</option>
+            </select>
+        </div>
+        
+        <div class="form-group">
+            <label for="project-type">选择项目类型</label>
+            <select id="project-type">
+                <option value="goods">货物招标</option>
+                <option value="service">服务招标</option>
+                <option value="engineering">工程招标</option>
+            </select>
+        </div>
+        
+        <div class="form-group">
+            <label for="winning-amount">中标金额（万元）</label>
+            <input type="number" id="winning-amount" placeholder="请输入中标金额（如6000）" min="0" step="0.01" required>
+        </div>
+        
+        <div class="form-group">
+            <label for="discount">折扣比例（%）</label>
+            <input type="number" id="discount" placeholder="请输入折扣（如40表示6折，默认100无折扣）" min="0" max="100" value="100" step="0.01">
+        </div>
+        
+        <button class="btn-calculate" onclick="calculateAgentFee()">立即计算</button>
+        
+        <div class="result" id="result" style="display: none;">
+            <div class="result-title">计算结果：</div>
+            <div class="result-item">基准代理费（折前）：<span id="base-fee" class="highlight"></span> 元</div>
+            <div class="result-item">折扣比例：<span id="discount-show" class="highlight"></span>%</div>
+            <div class="result-item">最终代理费（折后）：<span id="final-fee" class="highlight"></span> 元</div>
+            
+            <div class="calculation-process">
+                <div class="process-title">计算过程（差额定率累进法）</div>
+                <div id="process-steps"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 仅保留2011号文的费率规则，删除2002相关内容
+        const feeRules = {
+            2011: { // 发改价格[2011]534号
+                goods: [ // 货物招标
+                    [0, 100, 1.5],
+                    [100, 500, 1.1],
+                    [500, 1000, 0.8],
+                    [1000, 5000, 0.5],
+                    [5000, 10000, 0.25],
+                    [10000, 50000, 0.05],
+                    [50000, 100000, 0.035],
+                    [100000, 500000, 0.008],
+                    [500000, 1000000, 0.006],
+                    [1000000, Infinity, 0.004]
+                ],
+                service: [ // 服务招标
+                    [0, 100, 1.5],
+                    [100, 500, 0.8],
+                    [500, 1000, 0.45],
+                    [1000, 5000, 0.25],
+                    [5000, 10000, 0.1],
+                    [10000, 50000, 0.05],
+                    [50000, 100000, 0.035],
+                    [100000, 500000, 0.008],
+                    [500000, 1000000, 0.006],
+                    [1000000, Infinity, 0.004]
+                ],
+                engineering: [ // 工程招标
+                    [0, 100, 1.0],
+                    [100, 500, 0.7],
+                    [500, 1000, 0.55],
+                    [1000, 5000, 0.35],
+                    [5000, 10000, 0.2],
+                    [10000, 50000, 0.05],
+                    [50000, 100000, 0.035],
+                    [100000, 500000, 0.008],
+                    [500000, 1000000, 0.006],
+                    [1000000, Infinity, 0.004]
+                ]
+            }
+        };
+
+        // 计算招标代理费
+        function calculateAgentFee() {
+            // 获取输入参数（仅读取2011标准，无需判断）
+            const standard = document.getElementById('price-standard').value;
+            const projectType = document.getElementById('project-type').value;
+            const winningAmount = parseFloat(document.getElementById('winning-amount').value);
+            const discount = parseFloat(document.getElementById('discount').value) / 100;
+
+            // 验证输入
+            if (isNaN(winningAmount) || winningAmount < 0) {
+                alert('请输入有效的中标金额！');
+                return;
+            }
+            if (isNaN(discount) || discount < 0 || discount > 1) {
+                alert('请输入有效的折扣比例（0-100）！');
+                return;
+            }
+
+            // 获取2011标准的费率规则
+            const rules = feeRules[standard][projectType];
+            let baseFee = 0; // 基准代理费（万元）
+            let processSteps = [];
+
+            // 按差额定率累进法计算（仅用2011规则）
+            for (let i = 0; i < rules.length; i++) {
+                const [min, max, rate] = rules[i];
+                if (winningAmount <= min) continue;
+
+                // 计算当前区间的金额（上限取最小值：规则上限或实际中标金额）
+                const currentMin = min;
+                const currentMax = Math.min(max, winningAmount);
+                const currentAmount = currentMax - currentMin;
+
+                if (currentAmount <= 0) break;
+
+                // 当前区间费用
+                const currentFee = currentAmount * (rate / 100);
+                baseFee += currentFee;
+
+                // 记录计算步骤
+                processSteps.push(`
+                    <div class="process-step">
+                        ${currentMin}万元 - ${max === Infinity ? '∞' : max}万元：${currentAmount}万元 × ${rate}% = ${currentFee.toFixed(2)}万元
+                    </div>
+                `);
+            }
+
+            // 转换为元（1万元 = 10000元）
+            const baseFeeYuan = baseFee * 10000;
+            const finalFeeYuan = baseFeeYuan * discount;
+
+            // 显示结果
+            document.getElementById('base-fee').textContent = baseFeeYuan.toFixed(2);
+            document.getElementById('discount-show').textContent = (discount * 100).toFixed(2);
+            document.getElementById('final-fee').textContent = finalFeeYuan.toFixed(2);
+            
+            // 展示计算过程+折扣步骤
+            document.getElementById('process-steps').innerHTML = 
+                processSteps.join('') + 
+                `<div class="process-step highlight">合计基准代理费：${baseFee.toFixed(2)}万元 = ${baseFeeYuan.toFixed(2)}元</div>` +
+                `<div class="process-step discount-step highlight">
+                    折扣计算：${baseFeeYuan.toFixed(2)}元 × ${(discount * 100).toFixed(2)}% = ${finalFeeYuan.toFixed(2)}元（最终代理费）
+                </div>`;
+            
+            document.getElementById('result').style.display = 'block';
+        }
+    </script>
+</body>
+</html>
